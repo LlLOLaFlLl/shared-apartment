@@ -1,0 +1,12 @@
+{
+  "name": "shared-apartment",
+  "version": "1.0.0",
+  "description": "Совместный планировщик квартиры в реальном времени",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

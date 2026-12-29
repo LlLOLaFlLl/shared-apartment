@@ -1,0 +1,1686 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Общая квартира — Совместный планировщик</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overscroll-behavior: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    /* Smooth remote cursor transition */
+    .remote-cursor {
+      transition: transform 80ms linear;
+      pointer-events: none;
+    }
+    /* Canvas workspace background */
+    .workspace-bg {
+      background-color: #f3f2ee;
+      background-image: radial-gradient(#d6d3cb 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    /* Prevent touch scrolling while dragging furniture */
+    #floorplan-svg {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-[#f7f6f2] text-slate-800 h-screen w-screen overflow-hidden flex flex-col">
+
+  <!-- ==================== TOP HEADER BAR ==================== -->
+  <header class="h-14 bg-white border-b border-slate-200/80 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-30 shadow-xs">
+    <!-- Left: Brand & Mobile Catalog Toggle -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <button id="btn-toggle-catalog" class="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100" title="Каталог мебели">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1H4a1 1 0 01-1-1v-9.5z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 21V13h6v8"/>
+          </svg>
+        </div>
+        <div class="leading-tight hidden sm:block">
+          <h1 class="font-bold text-sm text-slate-900 tracking-tight">Общая квартира</h1>
+          <p class="text-[11px] text-slate-500 font-medium" id="connection-status">Подключение...</p>
+        </div>
+      </div>
+
+      <!-- Room Code Pill -->
+      <div class="flex items-center bg-slate-100/90 border border-slate-200 rounded-xl p-0.5 ml-1 sm:ml-3">
+        <button id="btn-open-room-modal" class="px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-indigo-600 flex items-center gap-1.5 rounded-lg hover:bg-white transition" title="Сменить или создать комнату">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span id="room-code-display">KV-1001</span>
+        </button>
+        <button id="btn-copy-room" class="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-white rounded-lg transition" title="Скопировать код комнаты">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Center: Floor Plan Selector -->
+    <div class="hidden md:flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/70" id="plan-selector-desktop">
+      <button data-plan="studio" class="plan-btn px-3 py-1 rounded-lg text-xs font-medium transition">Студия 36 м²</button>
+      <button data-plan="euro2" class="plan-btn px-3 py-1 rounded-lg text-xs font-medium transition">Евродвушка 54 м²</button>
+      <button data-plan="two_bed" class="plan-btn px-3 py-1 rounded-lg text-xs font-medium transition">Двушка 68 м²</button>
+    </div>
+
+    <!-- Right: Online Users & Profile -->
+    <div class="flex items-center gap-2 sm:gap-3">
+      <!-- Mobile Plan Select -->
+      <select id="plan-selector-mobile" class="md:hidden text-xs font-medium bg-slate-100 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-700 outline-none">
+        <option value="studio">Студия 36 м²</option>
+        <option value="euro2">Евродвушка 54 м²</option>
+        <option value="two_bed">Двушка 68 м²</option>
+      </select>
+
+      <!-- Online Users Avatars -->
+      <div class="flex items-center gap-1.5" title="Участники онлайн">
+        <div id="online-avatars" class="flex -space-x-2"></div>
+        <span id="online-count" class="text-xs font-medium text-slate-500 hidden sm:inline">1 онлайн</span>
+      </div>
+
+      <!-- User Profile Button -->
+      <button id="btn-open-profile" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-xs font-medium text-slate-700 transition shadow-2xs">
+        <span id="my-color-dot" class="w-2.5 h-2.5 rounded-full bg-indigo-500 shrink-0"></span>
+        <span id="my-name-display" class="max-w-[90px] truncate">Гость</span>
+      </button>
+
+      <!-- Mobile Inspector Toggle -->
+      <button id="btn-toggle-inspector" class="lg:hidden p-2 rounded-lg text-slate-600 hover:bg-slate-100" title="Свойства и события">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN WORKSPACE ==================== -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- LEFT SIDEBAR: FURNITURE CATALOG -->
+    <aside id="sidebar-catalog" class="w-72 bg-white border-r border-slate-200/80 flex flex-col shrink-0 z-20 absolute lg:static inset-y-0 left-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 shadow-xl lg:shadow-none">
+      <div class="p-3 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Каталог мебели</h2>
+          <p class="text-[11px] text-slate-400">Нажмите или перетащите на план</p>
+        </div>
+        <button id="btn-close-catalog" class="lg:hidden p-1.5 text-slate-400 hover:text-slate-600 rounded-lg">✕</button>
+      </div>
+
+      <!-- Category Tabs -->
+      <div class="px-2.5 pt-2.5 pb-1.5 flex flex-wrap gap-1 border-b border-slate-100" id="catalog-tabs">
+        <!-- Populated by JS -->
+      </div>
+
+      <!-- Catalog Items Grid -->
+      <div id="catalog-grid" class="flex-1 overflow-y-auto p-3 grid grid-cols-2 gap-2.5 content-start">
+        <!-- Populated by JS -->
+      </div>
+    </aside>
+
+    <!-- CENTER: INTERACTIVE FLOOR PLAN CANVAS -->
+    <main class="flex-1 workspace-bg relative overflow-hidden flex flex-col" id="canvas-container">
+      <!-- Floating Top Toolbar -->
+      <div class="absolute top-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 bg-white/95 backdrop-blur border border-slate-200/80 px-2.5 py-1.5 rounded-2xl shadow-sm max-w-[95%] overflow-x-auto">
+        <button id="btn-toggle-snap" class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 transition whitespace-nowrap">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18"/></svg>
+          <span>Привязка</span>
+        </button>
+        <button id="btn-toggle-dims" class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 transition whitespace-nowrap">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 12h16M4 12l3-3m-3 3l3 3m13-3l-3-3m3 3l-3 3"/></svg>
+          <span>Размеры</span>
+        </button>
+        <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
+        <button id="btn-zoom-out" class="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 transition" title="Уменьшить">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20 12H4"/></svg>
+        </button>
+        <span id="zoom-label" class="text-[11px] font-semibold text-slate-500 w-9 text-center">100%</span>
+        <button id="btn-zoom-in" class="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 transition" title="Увеличить">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4"/></svg>
+        </button>
+        <div class="w-px h-4 bg-slate-200 mx-0.5"></div>
+        <button id="btn-clear-plan" class="flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition whitespace-nowrap" title="Очистить всю мебель">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+          <span class="hidden sm:inline">Очистить план</span>
+        </button>
+      </div>
+
+      <!-- SVG Floor Plan Stage -->
+      <div class="flex-1 w-full h-full flex items-center justify-center p-4 sm:p-8 overflow-auto" id="svg-wrapper">
+        <svg id="floorplan-svg" class="w-full h-full max-w-5xl max-h-[82vh] drop-shadow-md transition-transform duration-150 origin-center" viewBox="0 0 900 600" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <!-- Architectural 0.5m grid (50px = 0.5m, 100px = 1m) -->
+            <pattern id="grid-small" width="25" height="25" patternUnits="userSpaceOnUse">
+              <path d="M 25 0 L 0 0 0 25" fill="none" stroke="#e2e8f0" stroke-width="0.6" />
+            </pattern>
+            <pattern id="grid-major" width="50" height="50" patternUnits="userSpaceOnUse">
+              <rect width="50" height="50" fill="url(#grid-small)" />
+              <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#cbd5e1" stroke-width="1" />
+            </pattern>
+            <!-- Subtle drop shadow for furniture -->
+            <filter id="furn-shadow" x="-15%" y="-15%" width="130%" height="130%">
+              <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.14"/>
+            </filter>
+          </defs>
+          <!-- Layers -->
+          <g id="layer-floor"></g>
+          <g id="layer-grid"></g>
+          <g id="layer-labels"></g>
+          <g id="layer-furniture"></g>
+          <g id="layer-walls"></g>
+          <g id="layer-selection"></g>
+          <g id="layer-cursors"></g>
+        </svg>
+      </div>
+
+      <!-- Bottom-left Scale Indicator -->
+      <div class="absolute bottom-3 left-3 z-10 bg-white/90 backdrop-blur border border-slate-200/80 px-3 py-1.5 rounded-xl shadow-2xs flex items-center gap-2.5 text-[11px] font-medium text-slate-600 pointer-events-none">
+        <div class="flex items-center gap-1">
+          <span class="inline-block w-6 h-1.5 border-x border-b border-slate-500"></span>
+          <span>1 клетка = 0.5 м</span>
+        </div>
+        <span class="text-slate-300">|</span>
+        <span id="item-count-badge">Предметов: 0</span>
+      </div>
+
+      <!-- Toast Notifications Container -->
+      <div id="toast-container" class="absolute bottom-3 right-3 z-30 flex flex-col gap-1.5 pointer-events-none max-w-xs"></div>
+    </main>
+
+    <!-- RIGHT SIDEBAR: INSPECTOR & ACTIVITY -->
+    <aside id="sidebar-inspector" class="w-72 bg-white border-l border-slate-200/80 flex flex-col shrink-0 z-20 absolute lg:static inset-y-0 right-0 transform translate-x-full lg:translate-x-0 transition-transform duration-200 shadow-xl lg:shadow-none">
+      <!-- Inspector Section -->
+      <div class="flex-1 flex flex-col overflow-y-auto">
+        <div class="p-3 border-b border-slate-100 flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Свойства объекта</h2>
+          <button id="btn-close-inspector" class="lg:hidden p-1.5 text-slate-400 hover:text-slate-600 rounded-lg">✕</button>
+        </div>
+
+        <!-- Empty State -->
+        <div id="inspector-empty" class="p-6 text-center flex-1 flex flex-col items-center justify-center text-slate-400">
+          <div class="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mb-3 text-slate-400">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5"/></svg>
+          </div>
+          <p class="text-xs font-medium text-slate-600">Выберите предмет на плане</p>
+          <p class="text-[11px] text-slate-400 mt-1">Нажмите на мебель, чтобы повернуть, изменить размер или цвет.<br/>Клавиши: <b>R</b> — поворот, <b>Del</b> — удалить.</p>
+        </div>
+
+        <!-- Selected Item Controls -->
+        <div id="inspector-controls" class="hidden p-3.5 space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h3 id="insp-name" class="text-sm font-bold text-slate-800">Диван</h3>
+              <p id="insp-category" class="text-[11px] text-slate-400">Гостиная</p>
+            </div>
+            <button id="btn-insp-delete" class="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition" title="Удалить (Delete)">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </button>
+          </div>
+
+          <!-- Quick Action Buttons -->
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-insp-rotate90" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-medium text-slate-700 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              <span>Повернуть 90°</span>
+            </button>
+            <button id="btn-insp-duplicate" class="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-xs font-medium text-slate-700 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+              <span>Дублировать</span>
+            </button>
+          </div>
+
+          <!-- Rotation Slider -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <span class="font-medium text-slate-600">Поворот</span>
+              <span id="insp-rot-val" class="font-semibold text-indigo-600">0°</span>
+            </div>
+            <input id="insp-rot-slider" type="range" min="0" max="360" step="5" value="0" class="w-full accent-indigo-600 cursor-pointer">
+          </div>
+
+          <!-- Dimensions -->
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="space-y-1">
+              <label class="text-[11px] font-medium text-slate-500">Ширина (м)</label>
+              <input id="insp-width" type="number" step="0.1" min="0.3" max="6.0" class="w-full px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500">
+            </div>
+            <div class="space-y-1">
+              <label class="text-[11px] font-medium text-slate-500">Глубина (м)</label>
+              <input id="insp-height" type="number" step="0.1" min="0.3" max="6.0" class="w-full px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500">
+            </div>
+          </div>
+
+          <!-- Color Swatches -->
+          <div class="space-y-1.5">
+            <span class="text-xs font-medium text-slate-600">Цвет / Оттенок</span>
+            <div id="insp-colors" class="flex flex-wrap gap-2 pt-0.5">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Layering -->
+          <div class="space-y-1.5">
+            <span class="text-xs font-medium text-slate-600">Слой</span>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btn-insp-front" class="py-1.5 px-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-[11px] font-medium text-slate-700 transition">На передний</button>
+              <button id="btn-insp-back" class="py-1.5 px-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-[11px] font-medium text-slate-700 transition">На задний</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Activity Feed -->
+      <div class="h-44 border-t border-slate-200/80 bg-slate-50/70 flex flex-col shrink-0">
+        <div class="px-3 py-2 border-b border-slate-200/60 flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Лента событий</span>
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+        </div>
+        <div id="activity-feed" class="flex-1 overflow-y-auto p-2.5 space-y-1.5 text-[11px]">
+          <p class="text-slate-400 italic">События появятся здесь...</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Room Switch / Create Modal -->
+  <div id="modal-room" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Комната совместной работы</h3>
+        <button data-close-modal="modal-room" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+      </div>
+      <p class="text-xs text-slate-500">Пригласите друзей по коду комнаты — все изменения синхронизируются мгновенно.</p>
+
+      <div class="space-y-2">
+        <label class="text-xs font-semibold text-slate-700">Войти по коду комнаты</label>
+        <div class="flex gap-2">
+          <input id="input-room-code" type="text" placeholder="Например: KV-4821" class="flex-1 px-3 py-2 text-sm font-mono uppercase border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500">
+          <button id="btn-join-room" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl transition">Войти</button>
+        </div>
+      </div>
+
+      <div class="relative flex py-1 items-center">
+        <div class="flex-grow border-t border-slate-200"></div>
+        <span class="shrink mx-3 text-[11px] text-slate-400">или</span>
+        <div class="flex-grow border-t border-slate-200"></div>
+      </div>
+
+      <button id="btn-create-room" class="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition flex items-center justify-center gap-2">
+        <span>+ Создать новую комнату</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- User Profile Modal -->
+  <div id="modal-profile" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">Ваш профиль</h3>
+        <button data-close-modal="modal-profile" class="text-slate-400 hover:text-slate-600 p-1">✕</button>
+      </div>
+
+      <div class="space-y-2">
+        <label class="text-xs font-semibold text-slate-700">Ваше имя</label>
+        <input id="input-user-name" type="text" maxlength="20" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500">
+      </div>
+
+      <div class="space-y-2">
+        <label class="text-xs font-semibold text-slate-700">Цвет курсора и метки</label>
+        <div id="profile-color-picker" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200/70">
+        <p class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Ваш ID участника</p>
+        <p id="profile-uid-display" class="text-[11px] font-mono text-slate-600 break-all mt-0.5">—</p>
+      </div>
+
+      <button id="btn-save-profile" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl transition">Сохранить</button>
+    </div>
+  </div>
+
+  <!-- Clear Plan Confirmation Modal -->
+  <div id="modal-clear" class="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm p-5 space-y-4">
+      <h3 class="text-base font-bold text-slate-900">Очистить план квартиры?</h3>
+      <p class="text-xs text-slate-500">Вся расставленная мебель в комнате <b id="clear-room-name"></b> будет удалена для всех участников.</p>
+      <div class="flex justify-end gap-2">
+        <button data-close-modal="modal-clear" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">Отмена</button>
+        <button id="btn-confirm-clear" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">Очистить всё</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore, doc, setDoc, updateDoc, deleteDoc, addDoc,
+      onSnapshot, collection
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. CONSTANTS & ARCHITECTURAL DATA (1 meter = 100 SVG units)
+    // =========================================================================
+    const SCALE = 100; // 100px = 1 meter; 50px = 0.5 meter grid cell
+    const USER_COLORS = ['#4f46e5', '#e11d48', '#059669', '#d97706', '#0284c7', '#7c3aed', '#db2777', '#0d9488'];
+    const FURNITURE_SWATCHES = [
+      { name: 'Лён', color: '#e6dfd5' },
+      { name: 'Дуб', color: '#d4b483' },
+      { name: 'Орех', color: '#8d6e63' },
+      { name: 'Шалфей', color: '#9cb4a4' },
+      { name: 'Терракота', color: '#d4846a' },
+      { name: 'Индиго', color: '#7986cb' },
+      { name: 'Графит', color: '#64748b' },
+      { name: 'Белый', color: '#f8fafc' }
+    ];
+
+    // 3 Switchable Floor Plan Presets
+    const FLOOR_PLANS = {
+      studio: {
+        id: 'studio',
+        name: 'Студия 36 м²',
+        width: 6.5, // meters
+        height: 6.0,
+        rooms: [
+          { name: 'Гостиная / Спальня', area: '22 м²', x: 0.2, y: 0.2, w: 4.1, h: 5.6, fill: '#fcfbf8' },
+          { name: 'Кухонная зона', area: '5.5 м²', x: 4.3, y: 0.2, w: 2.0, h: 2.4, fill: '#f7f5f0' },
+          { name: 'Прихожая', area: '4.5 м²', x: 4.3, y: 2.6, w: 2.0, h: 1.4, fill: '#f3f1ec' },
+          { name: 'Санузел', area: '4.0 м²', x: 4.3, y: 4.0, w: 2.0, h: 1.8, fill: '#eef4f5' }
+        ],
+        // Outer thick walls: [x1, y1, x2, y2] in meters
+        outerWalls: [
+          [0.2, 0.2, 6.3, 0.2],
+          [6.3, 0.2, 6.3, 5.8],
+          [6.3, 5.8, 0.2, 5.8],
+          [0.2, 5.8, 0.2, 0.2]
+        ],
+        // Interior partitions
+        innerWalls: [
+          [4.3, 4.0, 6.3, 4.0], // Bathroom top wall
+          [4.3, 4.0, 4.3, 5.8], // Bathroom left wall
+          [4.3, 0.2, 4.3, 1.5]  // Partial kitchen divider
+        ],
+        // Windows on outer walls
+        windows: [
+          [0.9, 0.2, 3.2, 0.2],
+          [0.2, 1.8, 0.2, 3.8]
+        ],
+        // Doors: { x, y, r, startAngle, endAngle, leafX2, leafY2 }
+        doors: [
+          // Entrance door (right wall)
+          { x: 6.3, y: 2.9, w: 0.85, orientation: 'left-down' },
+          // Bathroom door
+          { x: 4.3, y: 4.3, w: 0.7, orientation: 'right-down' }
+        ]
+      },
+      euro2: {
+        id: 'euro2',
+        name: 'Евродвушка 54 м²',
+        width: 9.2,
+        height: 6.4,
+        rooms: [
+          { name: 'Кухня-гостиная', area: '24 м²', x: 0.2, y: 0.2, w: 5.0, h: 4.8, fill: '#fcfbf8' },
+          { name: 'Балкон', area: '4.2 м²', x: 0.2, y: 5.0, w: 3.5, h: 1.2, fill: '#f1f5f9' },
+          { name: 'Спальня', area: '14.5 м²', x: 5.2, y: 0.2, w: 3.8, h: 3.8, fill: '#faf8f5' },
+          { name: 'Прихожая', area: '6.5 м²', x: 3.7, y: 4.0, w: 3.1, h: 2.2, fill: '#f3f1ec' },
+          { name: 'Санузел', area: '4.8 м²', x: 6.8, y: 4.0, w: 2.2, h: 2.2, fill: '#eef4f5' }
+        ],
+        outerWalls: [
+          [0.2, 0.2, 9.0, 0.2],
+          [9.0, 0.2, 9.0, 6.2],
+          [9.0, 6.2, 3.7, 6.2],
+          [3.7, 6.2, 3.7, 5.0],
+          [3.7, 5.0, 0.2, 5.0],
+          [0.2, 5.0, 0.2, 0.2]
+        ],
+        innerWalls: [
+          [5.2, 0.2, 5.2, 4.0], // Bedroom left
+          [5.2, 4.0, 9.0, 4.0], // Bedroom bottom / Bathroom top
+          [6.8, 4.0, 6.8, 6.2], // Bathroom left
+          [3.7, 4.0, 3.7, 5.0], // Hallway left
+          // Balcony railing (thin)
+          [0.2, 5.0, 0.2, 6.2],
+          [0.2, 6.2, 3.7, 6.2]
+        ],
+        windows: [
+          [1.2, 0.2, 3.8, 0.2],
+          [6.2, 0.2, 8.2, 0.2],
+          [0.8, 5.0, 2.8, 5.0] // Balcony glass
+        ],
+        doors: [
+          { x: 4.7, y: 6.2, w: 0.9, orientation: 'up-right' },  // Entrance
+          { x: 5.5, y: 4.0, w: 0.8, orientation: 'up-right' },  // Bedroom
+          { x: 6.8, y: 4.6, w: 0.7, orientation: 'right-down' } // Bathroom
+        ]
+      },
+      two_bed: {
+        id: 'two_bed',
+        name: 'Двушка 68 м²',
+        width: 10.6,
+        height: 6.8,
+        rooms: [
+          { name: 'Гостиная', area: '20 м²', x: 0.2, y: 0.2, w: 4.4, h: 4.6, fill: '#fcfbf8' },
+          { name: 'Спальня', area: '16 м²', x: 4.6, y: 0.2, w: 3.4, h: 4.6, fill: '#faf8f5' },
+          { name: 'Кухня', area: '12 м²', x: 8.0, y: 0.2, w: 2.4, h: 4.6, fill: '#f7f5f0' },
+          { name: 'Прихожая', area: '13 м²', x: 0.2, y: 4.8, w: 7.8, h: 1.8, fill: '#f3f1ec' },
+          { name: 'Санузел', area: '7 м²', x: 8.0, y: 4.8, w: 2.4, h: 1.8, fill: '#eef4f5' }
+        ],
+        outerWalls: [
+          [0.2, 0.2, 10.4, 0.2],
+          [10.4, 0.2, 10.4, 6.6],
+          [10.4, 6.6, 0.2, 6.6],
+          [0.2, 6.6, 0.2, 0.2]
+        ],
+        innerWalls: [
+          [4.6, 0.2, 4.6, 4.8], // Living / Bedroom
+          [8.0, 0.2, 8.0, 6.6], // Bedroom / Kitchen & Bathroom
+          [0.2, 4.8, 10.4, 4.8] // Hallway top wall
+        ],
+        windows: [
+          [1.2, 0.2, 3.6, 0.2],
+          [5.4, 0.2, 7.2, 0.2],
+          [8.5, 0.2, 9.9, 0.2]
+        ],
+        doors: [
+          { x: 1.2, y: 6.6, w: 0.9, orientation: 'up-right' },  // Entrance
+          { x: 3.2, y: 4.8, w: 0.85, orientation: 'up-left' },  // Living
+          { x: 5.2, y: 4.8, w: 0.8, orientation: 'up-right' },  // Bedroom
+          { x: 8.0, y: 5.2, w: 0.7, orientation: 'right-down' },// Bathroom
+          { x: 8.6, y: 4.8, w: 0.8, orientation: 'up-right' }   // Kitchen
+        ]
+      }
+    };
+
+    // Furniture Catalog with realistic proportions (in meters) and custom top-down SVG renderers
+    const FURNITURE_CATALOG = [
+      // Гостиная
+      { type: 'sofa', category: 'Гостиная', name: 'Прямой диван', w: 2.2, h: 0.95, color: '#9cb4a4', zIndex: 10 },
+      { type: 'corner_sofa', category: 'Гостиная', name: 'Угловой диван', w: 2.5, h: 1.6, color: '#7986cb', zIndex: 10 },
+      { type: 'armchair', category: 'Гостиная', name: 'Кресло', w: 0.9, h: 0.9, color: '#d4846a', zIndex: 10 },
+      { type: 'coffee_table', category: 'Гостиная', name: 'Журнальный столик', w: 1.1, h: 0.65, color: '#d4b483', zIndex: 12 },
+      { type: 'tv_stand', category: 'Гостиная', name: 'ТВ-тумба', w: 1.6, h: 0.45, color: '#8d6e63', zIndex: 10 },
+      { type: 'rug', category: 'Гостиная', name: 'Ковёр', w: 2.4, h: 1.7, color: '#e6dfd5', zIndex: 1 },
+      { type: 'bookshelf', category: 'Гостиная', name: 'Стеллаж', w: 1.2, h: 0.4, color: '#d4b483', zIndex: 10 },
+
+      // Спальня
+      { type: 'double_bed', category: 'Спальня', name: 'Двуспальная кровать', w: 2.0, h: 1.8, color: '#e6dfd5', zIndex: 10 },
+      { type: 'single_bed', category: 'Спальня', name: 'Односпальная кровать', w: 2.0, h: 1.0, color: '#e6dfd5', zIndex: 10 },
+      { type: 'wardrobe', category: 'Спальня', name: 'Шкаф-купе', w: 1.8, h: 0.6, color: '#d4b483', zIndex: 10 },
+      { type: 'nightstand', category: 'Спальня', name: 'Прикроватная тумба', w: 0.5, h: 0.45, color: '#d4b483', zIndex: 10 },
+      { type: 'desk', category: 'Спальня', name: 'Письменный стол', w: 1.3, h: 0.65, color: '#d4b483', zIndex: 10 },
+      { type: 'office_chair', category: 'Спальня', name: 'Офисное кресло', w: 0.6, h: 0.6, color: '#64748b', zIndex: 11 },
+
+      // Кухня
+      { type: 'dining_table', category: 'Кухня', name: 'Обеденный стол', w: 1.4, h: 0.85, color: '#d4b483', zIndex: 10 },
+      { type: 'chair', category: 'Кухня', name: 'Стул', w: 0.45, h: 0.45, color: '#8d6e63', zIndex: 9 },
+      { type: 'kitchen_unit', category: 'Кухня', name: 'Кухонный блок', w: 2.4, h: 0.6, color: '#f8fafc', zIndex: 10 },
+      { type: 'fridge', category: 'Кухня', name: 'Холодильник', w: 0.65, h: 0.65, color: '#f8fafc', zIndex: 10 },
+      { type: 'stove', category: 'Кухня', name: 'Плита', w: 0.6, h: 0.6, color: '#f8fafc', zIndex: 10 },
+
+      // Ванная и декор
+      { type: 'bathtub', category: 'Ванная и декор', name: 'Ванна', w: 1.7, h: 0.75, color: '#f8fafc', zIndex: 10 },
+      { type: 'shower', category: 'Ванная и декор', name: 'Душевая кабина', w: 0.9, h: 0.9, color: '#f8fafc', zIndex: 10 },
+      { type: 'toilet', category: 'Ванная и декор', name: 'Унитаз', w: 0.4, h: 0.65, color: '#f8fafc', zIndex: 10 },
+      { type: 'sink', category: 'Ванная и декор', name: 'Раковина', w: 0.6, h: 0.45, color: '#f8fafc', zIndex: 10 },
+      { type: 'washer', category: 'Ванная и декор', name: 'Стиральная машина', w: 0.6, h: 0.6, color: '#f8fafc', zIndex: 10 },
+      { type: 'plant', category: 'Ванная и декор', name: 'Растение в горшке', w: 0.45, h: 0.45, color: '#9cb4a4', zIndex: 15 }
+    ];
+
+    const CATEGORIES = ['Гостиная', 'Спальня', 'Кухня', 'Ванная и декор'];
+
+    /**
+     * Renders crisp top-down architectural SVG markup for each furniture type
+     * Coordinates are in [0..w, 0..h]
+     */
+    function getFurnitureInnerSVG(type, w, h, color) {
+      const stroke = '#334155';
+      const sw = 1.6;
+      switch (type) {
+        case 'sofa':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="8" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="0" y="0" width="${w}" height="${h*0.24}" rx="5" fill="rgba(0,0,0,0.08)" stroke="${stroke}" stroke-width="1.2"/>
+            <rect x="0" y="0" width="${w*0.1}" height="${h}" rx="4" fill="rgba(0,0,0,0.08)" stroke="${stroke}" stroke-width="1.2"/>
+            <rect x="${w*0.9}" y="0" width="${w*0.1}" height="${h}" rx="4" fill="rgba(0,0,0,0.08)" stroke="${stroke}" stroke-width="1.2"/>
+            <line x1="${w*0.36}" y1="${h*0.24}" x2="${w*0.36}" y2="${h}" stroke="${stroke}" stroke-width="1" stroke-opacity="0.4"/>
+            <line x1="${w*0.64}" y1="${h*0.24}" x2="${w*0.64}" y2="${h}" stroke="${stroke}" stroke-width="1" stroke-opacity="0.4"/>
+          `;
+        case 'corner_sofa':
+          return `
+            <path d="M 6,0 H ${w-6} Q ${w},0 ${w},6 V ${h*0.55} Q ${w},${h*0.55+6} ${w-6},${h*0.55+6} H ${w*0.42} V ${h-6} Q ${w*0.42},${h} ${w*0.42-6},${h} H 6 Q 0,${h} 0,${h-6} V 6 Q 0,0 6,0 Z" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="0" y="0" width="${w}" height="${h*0.16}" rx="4" fill="rgba(0,0,0,0.08)" stroke="${stroke}" stroke-width="1.1"/>
+            <rect x="0" y="0" width="${w*0.09}" height="${h}" rx="4" fill="rgba(0,0,0,0.08)" stroke="${stroke}" stroke-width="1.1"/>
+          `;
+        case 'armchair':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="10" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="0" y="0" width="${w}" height="${h*0.25}" rx="6" fill="rgba(0,0,0,0.1)" stroke="${stroke}" stroke-width="1.2"/>
+            <rect x="0" y="0" width="${w*0.16}" height="${h}" rx="5" fill="rgba(0,0,0,0.08)" stroke="${stroke}" stroke-width="1.2"/>
+            <rect x="${w*0.84}" y="0" width="${w*0.16}" height="${h}" rx="5" fill="rgba(0,0,0,0.08)" stroke="${stroke}" stroke-width="1.2"/>
+          `;
+        case 'coffee_table':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="10" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="6" y="6" width="${w-12}" height="${h-12}" rx="6" fill="none" stroke="${stroke}" stroke-width="0.8" stroke-opacity="0.35"/>
+          `;
+        case 'tv_stand':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="3" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="${w*0.12}" y="${h*0.28}" width="${w*0.76}" height="${h*0.22}" rx="2" fill="#1e293b"/>
+          `;
+        case 'rug':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${color}" fill-opacity="0.72" stroke="${stroke}" stroke-width="1.2" stroke-dasharray="4 3"/>
+            <rect x="10" y="10" width="${Math.max(4, w-20)}" height="${Math.max(4, h-20)}" rx="2" fill="none" stroke="${stroke}" stroke-width="0.8" stroke-opacity="0.3"/>
+          `;
+        case 'bookshelf':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="2" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <line x1="${w*0.25}" y1="0" x2="${w*0.25}" y2="${h}" stroke="${stroke}" stroke-width="1"/>
+            <line x1="${w*0.5}" y1="0" x2="${w*0.5}" y2="${h}" stroke="${stroke}" stroke-width="1"/>
+            <line x1="${w*0.75}" y1="0" x2="${w*0.75}" y2="${h}" stroke="${stroke}" stroke-width="1"/>
+          `;
+        case 'double_bed':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="6" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="0" y="0" width="${w*0.07}" height="${h}" rx="2" fill="#475569"/>
+            <rect x="${w*0.1}" y="${h*0.08}" width="${w*0.2}" height="${h*0.38}" rx="6" fill="#ffffff" stroke="${stroke}" stroke-width="1.1"/>
+            <rect x="${w*0.1}" y="${h*0.54}" width="${w*0.2}" height="${h*0.38}" rx="6" fill="#ffffff" stroke="${stroke}" stroke-width="1.1"/>
+            <line x1="${w*0.36}" y1="0" x2="${w*0.36}" y2="${h}" stroke="${stroke}" stroke-width="1.2" stroke-dasharray="4 2"/>
+          `;
+        case 'single_bed':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="5" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="0" y="0" width="${w*0.07}" height="${h}" rx="2" fill="#475569"/>
+            <rect x="${w*0.1}" y="${h*0.14}" width="${w*0.22}" height="${h*0.72}" rx="6" fill="#ffffff" stroke="${stroke}" stroke-width="1.1"/>
+            <line x1="${w*0.38}" y1="0" x2="${w*0.38}" y2="${h}" stroke="${stroke}" stroke-width="1.2" stroke-dasharray="4 2"/>
+          `;
+        case 'wardrobe':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="2" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <line x1="0" y1="${h*0.5}" x2="${w}" y2="${h*0.5}" stroke="${stroke}" stroke-width="1" stroke-dasharray="5 3"/>
+            <line x1="${w*0.5}" y1="0" x2="${w*0.5}" y2="${h}" stroke="${stroke}" stroke-width="1.2"/>
+          `;
+        case 'nightstand':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="3" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <circle cx="${w*0.5}" cy="${h*0.5}" r="${Math.min(w,h)*0.18}" fill="#ffffff" stroke="${stroke}" stroke-width="1"/>
+          `;
+        case 'desk':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="3" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="${w*0.25}" y="${h*0.18}" width="${w*0.36}" height="${h*0.42}" rx="2" fill="#334155" fill-opacity="0.85"/>
+          `;
+        case 'office_chair':
+          return `
+            <circle cx="${w*0.5}" cy="${h*0.5}" r="${Math.min(w,h)*0.44}" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <path d="M ${w*0.18},${h*0.25} Q ${w*0.5},${h*0.05} ${w*0.82},${h*0.25}" fill="none" stroke="${stroke}" stroke-width="3" stroke-linecap="round"/>
+          `;
+        case 'dining_table':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="6" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="5" y="5" width="${w-10}" height="${h-10}" rx="4" fill="none" stroke="${stroke}" stroke-width="0.8" stroke-opacity="0.25"/>
+          `;
+        case 'chair':
+          return `
+            <rect x="2" y="2" width="${w-4}" height="${h-4}" rx="5" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="2" y="2" width="${w-4}" height="${h*0.22}" rx="3" fill="rgba(0,0,0,0.18)" stroke="${stroke}" stroke-width="1"/>
+          `;
+        case 'kitchen_unit':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="2" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="${w*0.08}" y="${h*0.15}" width="${w*0.22}" height="${h*0.7}" rx="4" fill="#e2e8f0" stroke="${stroke}" stroke-width="1.2"/>
+            <circle cx="${w*0.19}" cy="${h*0.5}" r="3" fill="${stroke}"/>
+            <rect x="${w*0.65}" y="${h*0.14}" width="${w*0.24}" height="${h*0.72}" rx="3" fill="#1e293b"/>
+            <circle cx="${w*0.72}" cy="${h*0.35}" r="${h*0.12}" fill="none" stroke="#94a3b8" stroke-width="1.2"/>
+            <circle cx="${w*0.82}" cy="${h*0.35}" r="${h*0.1}" fill="none" stroke="#94a3b8" stroke-width="1.2"/>
+            <circle cx="${w*0.72}" cy="${h*0.65}" r="${h*0.1}" fill="none" stroke="#94a3b8" stroke-width="1.2"/>
+            <circle cx="${w*0.82}" cy="${h*0.65}" r="${h*0.12}" fill="none" stroke="#94a3b8" stroke-width="1.2"/>
+          `;
+        case 'fridge':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <line x1="0" y1="${h*0.88}" x2="${w}" y2="${h*0.88}" stroke="${stroke}" stroke-width="1.4"/>
+            <text x="${w*0.5}" y="${h*0.52}" font-size="11" font-weight="600" fill="#64748b" text-anchor="middle" dominant-baseline="middle">❄</text>
+          `;
+        case 'stove':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="3" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <circle cx="${w*0.3}" cy="${h*0.32}" r="${w*0.14}" fill="none" stroke="${stroke}" stroke-width="1.5"/>
+            <circle cx="${w*0.7}" cy="${h*0.32}" r="${w*0.12}" fill="none" stroke="${stroke}" stroke-width="1.5"/>
+            <circle cx="${w*0.3}" cy="${h*0.68}" r="${w*0.12}" fill="none" stroke="${stroke}" stroke-width="1.5"/>
+            <circle cx="${w*0.7}" cy="${h*0.68}" r="${w*0.14}" fill="none" stroke="${stroke}" stroke-width="1.5"/>
+          `;
+        case 'bathtub':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="6" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <rect x="8" y="8" width="${w-16}" height="${h-16}" rx="${(h-16)*0.4}" fill="#e0f2fe" stroke="${stroke}" stroke-width="1.2"/>
+            <circle cx="${w*0.15}" cy="${h*0.5}" r="4" fill="${stroke}"/>
+          `;
+        case 'shower':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <line x1="0" y1="0" x2="${w}" y2="${h}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3"/>
+            <line x1="${w}" y1="0" x2="0" y2="${h}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 3"/>
+            <circle cx="${w*0.5}" cy="${h*0.5}" r="5" fill="#94a3b8"/>
+          `;
+        case 'toilet':
+          return `
+            <rect x="${w*0.1}" y="0" width="${w*0.8}" height="${h*0.28}" rx="3" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <ellipse cx="${w*0.5}" cy="${h*0.62}" rx="${w*0.38}" ry="${h*0.36}" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+          `;
+        case 'sink':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="6" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <ellipse cx="${w*0.5}" cy="${h*0.55}" rx="${w*0.36}" ry="${h*0.32}" fill="#e0f2fe" stroke="${stroke}" stroke-width="1.1"/>
+            <circle cx="${w*0.5}" cy="${h*0.2}" r="3" fill="${stroke}"/>
+          `;
+        case 'washer':
+          return `
+            <rect x="0" y="0" width="${w}" height="${h}" rx="3" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>
+            <circle cx="${w*0.5}" cy="${h*0.55}" r="${w*0.28}" fill="#e2e8f0" stroke="${stroke}" stroke-width="1.4"/>
+            <line x1="0" y1="${h*0.18}" x2="${w}" y2="${h*0.18}" stroke="${stroke}" stroke-width="1"/>
+          `;
+        case 'plant':
+          return `
+            <circle cx="${w*0.5}" cy="${h*0.5}" r="${w*0.44}" fill="${color}" fill-opacity="0.85" stroke="#15803d" stroke-width="1.4"/>
+            <circle cx="${w*0.5}" cy="${h*0.5}" r="${w*0.22}" fill="#86efac" stroke="#15803d" stroke-width="1"/>
+            <line x1="${w*0.2}" y1="${h*0.2}" x2="${w*0.8}" y2="${h*0.8}" stroke="#15803d" stroke-width="1"/>
+            <line x1="${w*0.8}" y1="${h*0.2}" x2="${w*0.2}" y2="${h*0.8}" stroke="#15803d" stroke-width="1"/>
+          `;
+        default:
+          return `<rect x="0" y="0" width="${w}" height="${h}" rx="4" fill="${color}" stroke="${stroke}" stroke-width="${sw}"/>`;
+      }
+    }
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      roomId: 'KV-1001',
+      planId: 'euro2',
+      items: {},        // { [id]: itemObj }
+      presence: {},     // { [uid]: { name, color, cursorX, cursorY, selectedId, lastSeen } }
+      activity: [],     // array of recent events
+      selectedId: null,
+      activeCategory: CATEGORIES[0],
+      snapToGrid: true,
+      showDimensions: true,
+      zoom: 1,
+      user: {
+        uid: null,
+        name: 'Гость ' + (Math.floor(Math.random() * 89) + 10),
+        color: USER_COLORS[Math.floor(Math.random() * USER_COLORS.length)]
+      },
+      // Dragging / Rotating transient state
+      interaction: null // { mode: 'drag'|'rotate', itemId, startX, startY, origX, origY, origRot }
+    };
+
+    // Firebase references
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let appId = typeof __app_id !== 'undefined' ? __app_id : 'obshaya-kvartira-app';
+    let unsubscribers = [];
+    let heartbeatTimer = null;
+    let lastWriteTime = 0;
+    let lastCursorWriteTime = 0;
+    let isOfflineFallback = false;
+
+    // =========================================================================
+    // 3. FIREBASE INITIALIZATION (Following Mandatory Rules 1, 2, 3)
+    // =========================================================================
+    async function initFirebase() {
+      const statusEl = document.getElementById('connection-status');
+      try {
+        if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+          throw new Error('Firebase config not found');
+        }
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        // RULE 3: Authenticate FIRST before any Firestore queries
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          currentUser = cred.user;
+        } else {
+          const cred = await signInAnonymously(auth);
+          currentUser = cred.user;
+        }
+
+        state.user.uid = currentUser.uid;
+        statusEl.textContent = 'Синхронизация активна';
+        statusEl.classList.add('text-emerald-600');
+        updateProfileUI();
+        joinRoom(state.roomId);
+      } catch (err) {
+        console.warn('Firestore init failed, running in local mode:', err);
+        isOfflineFallback = true;
+        state.user.uid = 'local-' + Math.random().toString(36).slice(2, 9);
+        statusEl.textContent = 'Локальный режим';
+        statusEl.classList.add('text-amber-600');
+        updateProfileUI();
+        renderAll();
+      }
+    }
+
+    function clearSubscriptions() {
+      unsubscribers.forEach(fn => { try { fn(); } catch (_) {} });
+      unsubscribers = [];
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+    }
+
+    async function joinRoom(roomCode) {
+      const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '') || 'KV-1001';
+      state.roomId = cleanCode;
+      state.selectedId = null;
+      state.items = {};
+      state.presence = {};
+      state.activity = [];
+      document.getElementById('room-code-display').textContent = cleanCode;
+
+      clearSubscriptions();
+
+      if (isOfflineFallback || !db || !currentUser) {
+        renderAll();
+        return;
+      }
+
+      // RULE 1: Strict public paths: /artifacts/{appId}/public/data/{collectionName}
+      const roomDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', cleanCode);
+      const itemsColRef = collection(db, 'artifacts', appId, 'public', 'data', `items_${cleanCode}`);
+      const presenceColRef = collection(db, 'artifacts', appId, 'public', 'data', `presence_${cleanCode}`);
+      const activityColRef = collection(db, 'artifacts', appId, 'public', 'data', `activity_${cleanCode}`);
+
+      // 1. Subscribe to Room metadata (floor plan)
+      const unsubRoom = onSnapshot(roomDocRef, (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data.planId && FLOOR_PLANS[data.planId]) {
+            state.planId = data.planId;
+            renderPlanSelector();
+            renderFloorPlan();
+          }
+        } else {
+          // Initialize room doc if it doesn't exist
+          setDoc(roomDocRef, { planId: state.planId, updatedAt: Date.now() }, { merge: true }).catch(console.error);
+        }
+      }, (err) => console.error('Room snapshot error:', err));
+
+      // 2. Subscribe to Furniture Items (RULE 2: simple collection query, sort in JS)
+      const unsubItems = onSnapshot(itemsColRef, (snap) => {
+        const nextItems = {};
+        snap.forEach((d) => {
+          nextItems[d.id] = { id: d.id, ...d.data() };
+        });
+        state.items = nextItems;
+        if (state.selectedId && !state.items[state.selectedId]) {
+          state.selectedId = null;
+        }
+        renderFurniture();
+        renderInspector();
+      }, (err) => console.error('Items snapshot error:', err));
+
+      // 3. Subscribe to Presence
+      const unsubPresence = onSnapshot(presenceColRef, (snap) => {
+        const now = Date.now();
+        const nextPresence = {};
+        snap.forEach((d) => {
+          const data = d.data();
+          // Consider online if heartbeat within last 25 seconds
+          if (now - (data.lastSeen || 0) < 25000) {
+            nextPresence[d.id] = data;
+          }
+        });
+        state.presence = nextPresence;
+        renderOnlineUsers();
+        renderRemoteCursors();
+        renderSelectionOverlay();
+      }, (err) => console.error('Presence snapshot error:', err));
+
+      // 4. Subscribe to Activity Feed
+      let initialActivityLoad = true;
+      const unsubActivity = onSnapshot(activityColRef, (snap) => {
+        const list = [];
+        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+        const prevLatestTs = state.activity[0]?.ts || 0;
+        state.activity = list.slice(0, 25);
+        renderActivityFeed();
+
+        if (!initialActivityLoad && state.activity[0]) {
+          const newest = state.activity[0];
+          if (newest.ts > prevLatestTs && newest.uid !== state.user.uid) {
+            showToast(`${newest.userName} ${newest.action}`, newest.userColor);
+          }
+        }
+        initialActivityLoad = false;
+      }, (err) => console.error('Activity snapshot error:', err));
+
+      unsubscribers.push(unsubRoom, unsubItems, unsubPresence, unsubActivity);
+
+      // Start Presence Heartbeat
+      writePresence();
+      heartbeatTimer = setInterval(writePresence, 8000);
+      showToast(`Вы вошли в комнату ${cleanCode}`, '#4f46e5');
+    }
+
+    // =========================================================================
+    // 4. FIRESTORE WRITE HELPERS
+    // =========================================================================
+    function writePresence(extra = {}) {
+      if (isOfflineFallback || !db || !currentUser) return;
+      const ref = doc(db, 'artifacts', appId, 'public', 'data', `presence_${state.roomId}`, currentUser.uid);
+      setDoc(ref, {
+        name: state.user.name,
+        color: state.user.color,
+        selectedId: state.selectedId,
+        lastSeen: Date.now(),
+        ...extra
+      }, { merge: true }).catch(() => {});
+    }
+
+    function logActivity(actionText) {
+      const entry = {
+        uid: state.user.uid,
+        userName: state.user.name,
+        userColor: state.user.color,
+        action: actionText,
+        ts: Date.now()
+      };
+      if (isOfflineFallback || !db || !currentUser) {
+        state.activity.unshift(entry);
+        state.activity = state.activity.slice(0, 25);
+        renderActivityFeed();
+        return;
+      }
+      const ref = collection(db, 'artifacts', appId, 'public', 'data', `activity_${state.roomId}`);
+      addDoc(ref, entry).catch(() => {});
+    }
+
+    async function saveItemToCloud(item) {
+      state.items[item.id] = item;
+      renderFurniture();
+      renderInspector();
+      if (isOfflineFallback || !db || !currentUser) return;
+      const ref = doc(db, 'artifacts', appId, 'public', 'data', `items_${state.roomId}`, item.id);
+      await setDoc(ref, item, { merge: true }).catch(console.error);
+    }
+
+    function updateItemThrottled(itemId, patch, immediate = false) {
+      if (!state.items[itemId]) return;
+      Object.assign(state.items[itemId], patch);
+      renderFurniture();
+      renderInspector();
+
+      if (isOfflineFallback || !db || !currentUser) return;
+      const now = Date.now();
+      if (immediate || now - lastWriteTime > 70) {
+        lastWriteTime = now;
+        const ref = doc(db, 'artifacts', appId, 'public', 'data', `items_${state.roomId}`, itemId);
+        updateDoc(ref, patch).catch(() => {});
+      }
+    }
+
+    async function deleteItemFromCloud(itemId) {
+      const item = state.items[itemId];
+      if (!item) return;
+      delete state.items[itemId];
+      if (state.selectedId === itemId) state.selectedId = null;
+      renderFurniture();
+      renderInspector();
+      writePresence({ selectedId: null });
+      logActivity(`удалил(а) «${item.name}»`);
+
+      if (isOfflineFallback || !db || !currentUser) return;
+      const ref = doc(db, 'artifacts', appId, 'public', 'data', `items_${state.roomId}`, itemId);
+      await deleteDoc(ref).catch(console.error);
+    }
+
+    async function changeFloorPlan(planId) {
+      if (!FLOOR_PLANS[planId]) return;
+      state.planId = planId;
+      renderPlanSelector();
+      renderFloorPlan();
+      logActivity(`выбрал(а) планировку «${FLOOR_PLANS[planId].name}»`);
+
+      if (isOfflineFallback || !db || !currentUser) return;
+      const ref = doc(db, 'artifacts', appId, 'public', 'data', 'rooms', state.roomId);
+      await setDoc(ref, { planId, updatedAt: Date.now() }, { merge: true }).catch(console.error);
+    }
+
+    async function clearAllItems() {
+      const ids = Object.keys(state.items);
+      state.items = {};
+      state.selectedId = null;
+      renderFurniture();
+      renderInspector();
+      logActivity('очистил(а) план квартиры');
+
+      if (isOfflineFallback || !db || !currentUser) return;
+      for (const id of ids) {
+        const ref = doc(db, 'artifacts', appId, 'public', 'data', `items_${state.roomId}`, id);
+        deleteDoc(ref).catch(() => {});
+      }
+    }
+
+    // =========================================================================
+    // 5. RENDERING: FLOOR PLAN, FURNITURE, CURSORS, UI
+    // =========================================================================
+    function renderAll() {
+      renderPlanSelector();
+      renderCatalog();
+      renderFloorPlan();
+      renderFurniture();
+      renderInspector();
+      renderOnlineUsers();
+      renderActivityFeed();
+    }
+
+    function renderPlanSelector() {
+      document.querySelectorAll('.plan-btn').forEach(btn => {
+        const active = btn.dataset.plan === state.planId;
+        btn.className = active
+          ? 'plan-btn px-3 py-1 rounded-lg text-xs font-semibold bg-white text-indigo-700 shadow-2xs transition'
+          : 'plan-btn px-3 py-1 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 transition';
+      });
+      document.getElementById('plan-selector-mobile').value = state.planId;
+    }
+
+    function renderFloorPlan() {
+      const plan = FLOOR_PLANS[state.planId];
+      const svg = document.getElementById('floorplan-svg');
+      const W = plan.width * SCALE;
+      const H = plan.height * SCALE;
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+      // 1. Floor rooms
+      const floorLayer = document.getElementById('layer-floor');
+      floorLayer.innerHTML = plan.rooms.map(r => `
+        <rect x="${r.x * SCALE}" y="${r.y * SCALE}" width="${r.w * SCALE}" height="${r.h * SCALE}" fill="${r.fill}" />
+      `).join('');
+
+      // 2. Grid overlay
+      const gridLayer = document.getElementById('layer-grid');
+      gridLayer.innerHTML = `<rect x="${0.2*SCALE}" y="${0.2*SCALE}" width="${(plan.width-0.4)*SCALE}" height="${(plan.height-0.4)*SCALE}" fill="url(#grid-major)" opacity="0.65" pointer-events="none"/>`;
+
+      // 3. Room Labels & Dimensions
+      const labelLayer = document.getElementById('layer-labels');
+      labelLayer.innerHTML = plan.rooms.map(r => {
+        const cx = (r.x + r.w / 2) * SCALE;
+        const cy = (r.y + r.h / 2) * SCALE;
+        return `
+          <g pointer-events="none" opacity="0.72">
+            <text x="${cx}" y="${cy - 6}" text-anchor="middle" font-size="13" font-weight="600" fill="#64748b">${r.name}</text>
+            ${state.showDimensions ? `<text x="${cx}" y="${cy + 11}" text-anchor="middle" font-size="11" font-weight="500" fill="#94a3b8">${r.area} (${r.w.toFixed(1)}×${r.h.toFixed(1)} м)</text>` : ''}
+          </g>
+        `;
+      }).join('');
+
+      // 4. Walls, Windows, Doors
+      const wallLayer = document.getElementById('layer-walls');
+      let wallHTML = '';
+
+      // Inner walls
+      plan.innerWalls.forEach(([x1, y1, x2, y2]) => {
+        wallHTML += `<line x1="${x1*SCALE}" y1="${y1*SCALE}" x2="${x2*SCALE}" y2="${y2*SCALE}" stroke="#334155" stroke-width="6" stroke-linecap="square" pointer-events="none"/>`;
+      });
+
+      // Outer structural walls
+      plan.outerWalls.forEach(([x1, y1, x2, y2]) => {
+        wallHTML += `<line x1="${x1*SCALE}" y1="${y1*SCALE}" x2="${x2*SCALE}" y2="${y2*SCALE}" stroke="#1e293b" stroke-width="12" stroke-linecap="square" pointer-events="none"/>`;
+      });
+
+      // Windows (double white/blue architectural lines)
+      plan.windows.forEach(([x1, y1, x2, y2]) => {
+        wallHTML += `
+          <line x1="${x1*SCALE}" y1="${y1*SCALE}" x2="${x2*SCALE}" y2="${y2*SCALE}" stroke="#ffffff" stroke-width="8" pointer-events="none"/>
+          <line x1="${x1*SCALE}" y1="${y1*SCALE}" x2="${x2*SCALE}" y2="${y2*SCALE}" stroke="#38bdf8" stroke-width="2.5" pointer-events="none"/>
+        `;
+      });
+
+      // Doors with swing arcs
+      plan.doors.forEach(d => {
+        const x = d.x * SCALE, y = d.y * SCALE, r = d.w * SCALE;
+        let gap = '', leaf = '', arc = '';
+        if (d.orientation === 'up-right') {
+          gap = `<line x1="${x}" y1="${y}" x2="${x+r}" y2="${y}" stroke="#f8fafc" stroke-width="13"/>`;
+          leaf = `<line x1="${x}" y1="${y}" x2="${x}" y2="${y-r}" stroke="#475569" stroke-width="3"/>`;
+          arc = `<path d="M ${x} ${y-r} A ${r} ${r} 0 0 1 ${x+r} ${y}" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+        } else if (d.orientation === 'up-left') {
+          gap = `<line x1="${x}" y1="${y}" x2="${x-r}" y2="${y}" stroke="#f8fafc" stroke-width="13"/>`;
+          leaf = `<line x1="${x}" y1="${y}" x2="${x}" y2="${y-r}" stroke="#475569" stroke-width="3"/>`;
+          arc = `<path d="M ${x} ${y-r} A ${r} ${r} 0 0 0 ${x-r} ${y}" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+        } else if (d.orientation === 'right-down') {
+          gap = `<line x1="${x}" y1="${y}" x2="${x}" y2="${y+r}" stroke="#f8fafc" stroke-width="13"/>`;
+          leaf = `<line x1="${x}" y1="${y}" x2="${x+r}" y2="${y}" stroke="#475569" stroke-width="3"/>`;
+          arc = `<path d="M ${x+r} ${y} A ${r} ${r} 0 0 1 ${x} ${y+r}" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+        } else if (d.orientation === 'left-down') {
+          gap = `<line x1="${x}" y1="${y}" x2="${x}" y2="${y+r}" stroke="#f8fafc" stroke-width="13"/>`;
+          leaf = `<line x1="${x}" y1="${y}" x2="${x-r}" y2="${y}" stroke="#475569" stroke-width="3"/>`;
+          arc = `<path d="M ${x-r} ${y} A ${r} ${r} 0 0 0 ${x} ${y+r}" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>`;
+        }
+        wallHTML += `<g pointer-events="none">${gap}${arc}${leaf}</g>`;
+      });
+
+      wallLayer.innerHTML = wallHTML;
+    }
+
+    function renderFurniture() {
+      const layer = document.getElementById('layer-furniture');
+      const itemsArr = Object.values(state.items).sort((a, b) => (a.zIndex || 10) - (b.zIndex || 10));
+      document.getElementById('item-count-badge').textContent = `Предметов: ${itemsArr.length}`;
+
+      layer.innerHTML = itemsArr.map(item => {
+        const w = item.width * SCALE;
+        const h = item.height * SCALE;
+        const cx = item.x * SCALE;
+        const cy = item.y * SCALE;
+        const rot = item.rotation || 0;
+        const inner = getFurnitureInnerSVG(item.type, w, h, item.color || '#e6dfd5');
+        return `
+          <g class="furniture-item cursor-grab active:cursor-grabbing"
+             data-id="${item.id}"
+             transform="translate(${cx}, ${cy}) rotate(${rot}) translate(${-w/2}, ${-h/2})"
+             filter="${item.type === 'rug' ? '' : 'url(#furn-shadow)'}">
+            ${inner}
+            ${state.showDimensions ? `
+              <text x="${w/2}" y="${h/2}" text-anchor="middle" dominant-baseline="middle" font-size="9.5" font-weight="600" fill="#1e293b" fill-opacity="0.7" pointer-events="none">${item.width.toFixed(1)}×${item.height.toFixed(1)}</text>
+            ` : ''}
+          </g>
+        `;
+      }).join('');
+
+      renderSelectionOverlay();
+    }
+
+    function renderSelectionOverlay() {
+      const layer = document.getElementById('layer-selection');
+      let html = '';
+
+      // 1. Remote collaborators' active selections
+      Object.entries(state.presence).forEach(([uid, user]) => {
+        if (uid === state.user.uid || !user.selectedId) return;
+        const item = state.items[user.selectedId];
+        if (!item) return;
+        const w = item.width * SCALE, h = item.height * SCALE;
+        const cx = item.x * SCALE, cy = item.y * SCALE;
+        const rot = item.rotation || 0;
+        html += `
+          <g transform="translate(${cx}, ${cy}) rotate(${rot})" pointer-events="none">
+            <rect x="${-w/2 - 4}" y="${-h/2 - 4}" width="${w + 8}" height="${h + 8}" rx="6" fill="none" stroke="${user.color}" stroke-width="2.2" stroke-dasharray="5 3"/>
+            <g transform="translate(${-w/2 - 4}, ${-h/2 - 22})">
+              <rect x="0" y="0" width="${Math.max(54, user.name.length * 7 + 12)}" height="18" rx="6" fill="${user.color}"/>
+              <text x="6" y="12.5" font-size="10" font-weight="600" fill="#ffffff">${user.name}</text>
+            </g>
+          </g>
+        `;
+      });
+
+      // 2. Local user's selection + direct rotation handle
+      if (state.selectedId && state.items[state.selectedId]) {
+        const item = state.items[state.selectedId];
+        const w = item.width * SCALE, h = item.height * SCALE;
+        const cx = item.x * SCALE, cy = item.y * SCALE;
+        const rot = item.rotation || 0;
+        html += `
+          <g transform="translate(${cx}, ${cy}) rotate(${rot})">
+            <rect x="${-w/2 - 4}" y="${-h/2 - 4}" width="${w + 8}" height="${h + 8}" rx="6" fill="none" stroke="#4f46e5" stroke-width="2" pointer-events="none"/>
+            <line x1="0" y1="${-h/2 - 4}" x2="0" y2="${-h/2 - 24}" stroke="#4f46e5" stroke-width="2" pointer-events="none"/>
+            <circle class="rotate-handle cursor-ew-resize" data-id="${item.id}" cx="0" cy="${-h/2 - 26}" r="7" fill="#ffffff" stroke="#4f46e5" stroke-width="2.5"/>
+          </g>
+        `;
+      }
+
+      layer.innerHTML = html;
+    }
+
+    function renderRemoteCursors() {
+      const layer = document.getElementById('layer-cursors');
+      let html = '';
+      Object.entries(state.presence).forEach(([uid, u]) => {
+        if (uid === state.user.uid || u.cursorX == null || u.cursorY == null) return;
+        const x = u.cursorX * SCALE;
+        const y = u.cursorY * SCALE;
+        html += `
+          <g class="remote-cursor" transform="translate(${x}, ${y})">
+            <path d="M 0,0 L 0,16 L 4.5,12.5 L 8,19 L 10.5,17.5 L 7,11 L 12.5,10.5 Z" fill="${u.color}" stroke="#ffffff" stroke-width="1.2"/>
+            <g transform="translate(12, 14)">
+              <rect x="0" y="0" width="${Math.max(46, u.name.length * 6.8 + 12)}" height="18" rx="6" fill="${u.color}"/>
+              <text x="6" y="12.5" font-size="10" font-weight="600" fill="#ffffff">${u.name}</text>
+            </g>
+          </g>
+        `;
+      });
+      layer.innerHTML = html;
+    }
+
+    function renderCatalog() {
+      const tabsEl = document.getElementById('catalog-tabs');
+      tabsEl.innerHTML = CATEGORIES.map(cat => `
+        <button data-cat="${cat}" class="cat-tab px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${cat === state.activeCategory ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}">
+          ${cat}
+        </button>
+      `).join('');
+
+      const gridEl = document.getElementById('catalog-grid');
+      const filtered = FURNITURE_CATALOG.filter(f => f.category === state.activeCategory);
+      gridEl.innerHTML = filtered.map(f => {
+        const aspect = f.w / f.h;
+        const previewW = aspect >= 1 ? 64 : 64 * aspect;
+        const previewH = aspect >= 1 ? 64 / aspect : 64;
+        return `
+          <div class="catalog-card group p-2.5 rounded-xl border border-slate-200/80 hover:border-indigo-400 hover:bg-indigo-50/40 bg-white cursor-pointer transition flex flex-col items-center text-center gap-1.5 shadow-2xs"
+               draggable="true" data-type="${f.type}">
+            <div class="h-14 w-full flex items-center justify-center">
+              <svg width="${previewW}" height="${previewH}" viewBox="0 0 ${f.w*40} ${f.h*40}" class="overflow-visible">
+                ${getFurnitureInnerSVG(f.type, f.w*40, f.h*40, f.color)}
+              </svg>
+            </div>
+            <div class="leading-tight">
+              <p class="text-[11px] font-semibold text-slate-700 group-hover:text-indigo-700">${f.name}</p>
+              <p class="text-[10px] text-slate-400">${f.w}×${f.h} м</p>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderInspector() {
+      const emptyEl = document.getElementById('inspector-empty');
+      const ctrlEl = document.getElementById('inspector-controls');
+      const item = state.selectedId ? state.items[state.selectedId] : null;
+
+      if (!item) {
+        emptyEl.classList.remove('hidden');
+        ctrlEl.classList.add('hidden');
+        return;
+      }
+      emptyEl.classList.add('hidden');
+      ctrlEl.classList.remove('hidden');
+
+      document.getElementById('insp-name').textContent = item.name;
+      document.getElementById('insp-category').textContent = item.category || 'Мебель';
+      document.getElementById('insp-rot-val').textContent = `${Math.round(item.rotation || 0)}°`;
+      document.getElementById('insp-rot-slider').value = Math.round(item.rotation || 0);
+      document.getElementById('insp-width').value = item.width.toFixed(2);
+      document.getElementById('insp-height').value = item.height.toFixed(2);
+
+      const colorsEl = document.getElementById('insp-colors');
+      colorsEl.innerHTML = FURNITURE_SWATCHES.map(sw => `
+        <button data-color="${sw.color}" title="${sw.name}"
+                class="swatch-btn w-6 h-6 rounded-full border-2 transition ${item.color === sw.color ? 'border-indigo-600 scale-110' : 'border-slate-300'}"
+                style="background-color: ${sw.color}"></button>
+      `).join('');
+    }
+
+    function renderOnlineUsers() {
+      const users = Object.entries(state.presence);
+      const list = users.length > 0 ? users.map(([uid, u]) => ({ uid, ...u })) : [state.user];
+      const avatarsEl = document.getElementById('online-avatars');
+      avatarsEl.innerHTML = list.slice(0, 5).map(u => {
+        const initials = (u.name || 'Г').slice(0, 2).toUpperCase();
+        return `
+          <div class="w-7 h-7 rounded-full border-2 border-white flex items-center justify-center text-[10px] font-bold text-white shadow-xs"
+               style="background-color: ${u.color}" title="${u.name}${u.uid === state.user.uid ? ' (Вы)' : ''}">
+            ${initials}
+          </div>
+        `;
+      }).join('');
+      document.getElementById('online-count').textContent = `${list.length} онлайн`;
+    }
+
+    function renderActivityFeed() {
+      const feedEl = document.getElementById('activity-feed');
+      if (state.activity.length === 0) {
+        feedEl.innerHTML = '<p class="text-slate-400 italic">События появятся здесь...</p>';
+        return;
+      }
+      feedEl.innerHTML = state.activity.map(ev => {
+        const time = new Date(ev.ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        return `
+          <div class="flex items-start gap-1.5 leading-snug">
+            <span class="w-2 h-2 rounded-full mt-1 shrink-0" style="background-color: ${ev.userColor || '#64748b'}"></span>
+            <p class="text-slate-600 flex-1"><b class="text-slate-800">${ev.userName}</b> ${ev.action}</p>
+            <span class="text-[10px] text-slate-400 shrink-0">${time}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updateProfileUI() {
+      document.getElementById('my-name-display').textContent = state.user.name;
+      document.getElementById('my-color-dot').style.backgroundColor = state.user.color;
+      document.getElementById('profile-uid-display').textContent = state.user.uid || '—';
+    }
+
+    function showToast(message, accentColor = '#4f46e5') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = 'bg-slate-900/90 text-white text-xs px-3 py-2 rounded-xl shadow-lg flex items-center gap-2 transition-all duration-300 opacity-0 translate-y-2';
+      el.innerHTML = `<span class="w-2 h-2 rounded-full shrink-0" style="background-color:${accentColor}"></span><span>${message}</span>`;
+      container.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('opacity-0', 'translate-y-2'));
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    // =========================================================================
+    // 6. CANVAS INTERACTIONS (Drag, Rotate, Drop, Remote Cursor)
+    // =========================================================================
+    function getSVGPoint(clientX, clientY) {
+      const svg = document.getElementById('floorplan-svg');
+      const pt = svg.createSVGPoint();
+      pt.x = clientX;
+      pt.y = clientY;
+      const svgP = pt.matrixTransform(svg.getScreenCTM().inverse());
+      return { x: svgP.x / SCALE, y: svgP.y / SCALE };
+    }
+
+    function addFurnitureItem(type, xMeters = null, yMeters = null) {
+      const tpl = FURNITURE_CATALOG.find(f => f.type === type);
+      if (!tpl) return;
+      const plan = FLOOR_PLANS[state.planId];
+      const id = 'item_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+      const x = xMeters !== null ? xMeters : +(plan.width / 2 + (Math.random() - 0.5) * 0.6).toFixed(2);
+      const y = yMeters !== null ? yMeters : +(plan.height / 2 + (Math.random() - 0.5) * 0.6).toFixed(2);
+
+      const newItem = {
+        id,
+        type: tpl.type,
+        category: tpl.category,
+        name: tpl.name,
+        x,
+        y,
+        width: tpl.w,
+        height: tpl.h,
+        rotation: 0,
+        color: tpl.color,
+        zIndex: tpl.zIndex
+      };
+
+      state.selectedId = id;
+      saveItemToCloud(newItem);
+      writePresence({ selectedId: id });
+      logActivity(`добавил(а) «${tpl.name}»`);
+    }
+
+    const svgEl = document.getElementById('floorplan-svg');
+
+    svgEl.addEventListener('pointerdown', (e) => {
+      const rotHandle = e.target.closest('.rotate-handle');
+      if (rotHandle) {
+        e.stopPropagation();
+        const itemId = rotHandle.dataset.id;
+        const item = state.items[itemId];
+        if (!item) return;
+        svgEl.setPointerCapture(e.pointerId);
+        state.interaction = { mode: 'rotate', itemId, origRot: item.rotation || 0 };
+        return;
+      }
+
+      const furnEl = e.target.closest('.furniture-item');
+      if (furnEl) {
+        e.stopPropagation();
+        const itemId = furnEl.dataset.id;
+        const item = state.items[itemId];
+        if (!item) return;
+        state.selectedId = itemId;
+        renderSelectionOverlay();
+        renderInspector();
+        writePresence({ selectedId: itemId });
+
+        const pt = getSVGPoint(e.clientX, e.clientY);
+        svgEl.setPointerCapture(e.pointerId);
+        state.interaction = {
+          mode: 'drag',
+          itemId,
+          offsetX: pt.x - item.x,
+          offsetY: pt.y - item.y
+        };
+        return;
+      }
+
+      // Clicked empty canvas -> deselect
+      if (state.selectedId) {
+        state.selectedId = null;
+        renderSelectionOverlay();
+        renderInspector();
+        writePresence({ selectedId: null });
+      }
+    });
+
+    svgEl.addEventListener('pointermove', (e) => {
+      const pt = getSVGPoint(e.clientX, e.clientY);
+
+      // Broadcast remote cursor (throttled ~90ms)
+      const now = Date.now();
+      if (now - lastCursorWriteTime > 90) {
+        lastCursorWriteTime = now;
+        writePresence({ cursorX: +pt.x.toFixed(2), cursorY: +pt.y.toFixed(2) });
+      }
+
+      if (!state.interaction) return;
+      const item = state.items[state.interaction.itemId];
+      if (!item) return;
+
+      if (state.interaction.mode === 'drag') {
+        const plan = FLOOR_PLANS[state.planId];
+        let nx = pt.x - state.interaction.offsetX;
+        let ny = pt.y - state.interaction.offsetY;
+        if (state.snapToGrid) {
+          nx = Math.round(nx * 4) / 4; // 0.25m snap
+          ny = Math.round(ny * 4) / 4;
+        }
+        nx = Math.max(0.3, Math.min(plan.width - 0.3, nx));
+        ny = Math.max(0.3, Math.min(plan.height - 0.3, ny));
+        updateItemThrottled(item.id, { x: +nx.toFixed(2), y: +ny.toFixed(2) }, false);
+      } else if (state.interaction.mode === 'rotate') {
+        const angleRad = Math.atan2(pt.y - item.y, pt.x - item.x);
+        let deg = (angleRad * 180 / Math.PI) + 90;
+        if (deg < 0) deg += 360;
+        if (state.snapToGrid) deg = Math.round(deg / 15) * 15;
+        deg = deg % 360;
+        updateItemThrottled(item.id, { rotation: Math.round(deg) }, false);
+      }
+    });
+
+    svgEl.addEventListener('pointerup', () => {
+      if (!state.interaction) return;
+      const item = state.items[state.interaction.itemId];
+      if (item) {
+        updateItemThrottled(item.id, { x: item.x, y: item.y, rotation: item.rotation }, true);
+        if (state.interaction.mode === 'rotate') {
+          logActivity(`повернул(а) «${item.name}»`);
+        }
+      }
+      state.interaction = null;
+    });
+
+    // HTML5 Drag & Drop from Catalog to Canvas
+    svgEl.addEventListener('dragover', (e) => e.preventDefault());
+    svgEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const type = e.dataTransfer.getData('text/plain');
+      if (!type) return;
+      const pt = getSVGPoint(e.clientX, e.clientY);
+      const x = state.snapToGrid ? Math.round(pt.x * 4) / 4 : +pt.x.toFixed(2);
+      const y = state.snapToGrid ? Math.round(pt.y * 4) / 4 : +pt.y.toFixed(2);
+      addFurnitureItem(type, x, y);
+    });
+
+    // =========================================================================
+    // 7. EVENT LISTENERS & CONTROLS
+    // =========================================================================
+
+    // Catalog clicks & dragstart
+    document.getElementById('catalog-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.cat-tab');
+      if (!btn) return;
+      state.activeCategory = btn.dataset.cat;
+      renderCatalog();
+    });
+
+    document.getElementById('catalog-grid').addEventListener('click', (e) => {
+      const card = e.target.closest('.catalog-card');
+      if (!card) return;
+      addFurnitureItem(card.dataset.type);
+      // Close mobile drawer after adding
+      document.getElementById('sidebar-catalog').classList.add('-translate-x-full');
+    });
+
+    document.getElementById('catalog-grid').addEventListener('dragstart', (e) => {
+      const card = e.target.closest('.catalog-card');
+      if (card) e.dataTransfer.setData('text/plain', card.dataset.type);
+    });
+
+    // Floor plan switchers
+    document.getElementById('plan-selector-desktop').addEventListener('click', (e) => {
+      const btn = e.target.closest('.plan-btn');
+      if (btn) changeFloorPlan(btn.dataset.plan);
+    });
+    document.getElementById('plan-selector-mobile').addEventListener('change', (e) => {
+      changeFloorPlan(e.target.value);
+    });
+
+    // Canvas Toolbar
+    document.getElementById('btn-toggle-snap').addEventListener('click', (e) => {
+      state.snapToGrid = !state.snapToGrid;
+      const btn = e.currentTarget;
+      btn.className = state.snapToGrid
+        ? 'flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 transition whitespace-nowrap'
+        : 'flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 border border-transparent transition whitespace-nowrap';
+    });
+
+    document.getElementById('btn-toggle-dims').addEventListener('click', (e) => {
+      state.showDimensions = !state.showDimensions;
+      const btn = e.currentTarget;
+      btn.className = state.showDimensions
+        ? 'flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 transition whitespace-nowrap'
+        : 'flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-medium bg-slate-100 text-slate-600 border border-transparent transition whitespace-nowrap';
+      renderFloorPlan();
+      renderFurniture();
+    });
+
+    function applyZoom() {
+      svgEl.style.transform = `scale(${state.zoom})`;
+      document.getElementById('zoom-label').textContent = `${Math.round(state.zoom * 100)}%`;
+    }
+    document.getElementById('btn-zoom-in').addEventListener('click', () => { state.zoom = Math.min(1.6, +(state.zoom + 0.15).toFixed(2)); applyZoom(); });
+    document.getElementById('btn-zoom-out').addEventListener('click', () => { state.zoom = Math.max(0.6, +(state.zoom - 0.15).toFixed(2)); applyZoom(); });
+
+    // Inspector Controls
+    document.getElementById('btn-insp-rotate90').addEventListener('click', () => {
+      if (!state.selectedId || !state.items[state.selectedId]) return;
+      const item = state.items[state.selectedId];
+      const nextRot = ((item.rotation || 0) + 90) % 360;
+      updateItemThrottled(item.id, { rotation: nextRot }, true);
+      logActivity(`повернул(а) «${item.name}»`);
+    });
+
+    document.getElementById('insp-rot-slider').addEventListener('input', (e) => {
+      if (!state.selectedId) return;
+      updateItemThrottled(state.selectedId, { rotation: Number(e.target.value) }, false);
+    });
+    document.getElementById('insp-rot-slider').addEventListener('change', (e) => {
+      if (!state.selectedId) return;
+      updateItemThrottled(state.selectedId, { rotation: Number(e.target.value) }, true);
+    });
+
+    document.getElementById('insp-width').addEventListener('change', (e) => {
+      if (!state.selectedId) return;
+      const val = Math.max(0.3, Math.min(6, parseFloat(e.target.value) || 1));
+      updateItemThrottled(state.selectedId, { width: +val.toFixed(2) }, true);
+    });
+    document.getElementById('insp-height').addEventListener('change', (e) => {
+      if (!state.selectedId) return;
+      const val = Math.max(0.3, Math.min(6, parseFloat(e.target.value) || 1));
+      updateItemThrottled(state.selectedId, { height: +val.toFixed(2) }, true);
+    });
+
+    document.getElementById('insp-colors').addEventListener('click', (e) => {
+      const btn = e.target.closest('.swatch-btn');
+      if (!btn || !state.selectedId) return;
+      updateItemThrottled(state.selectedId, { color: btn.dataset.color }, true);
+    });
+
+    document.getElementById('btn-insp-front').addEventListener('click', () => {
+      if (!state.selectedId) return;
+      const maxZ = Math.max(10, ...Object.values(state.items).map(i => i.zIndex || 10));
+      updateItemThrottled(state.selectedId, { zIndex: maxZ + 1 }, true);
+    });
+    document.getElementById('btn-insp-back').addEventListener('click', () => {
+      if (!state.selectedId) return;
+      const minZ = Math.min(10, ...Object.values(state.items).map(i => i.zIndex || 10));
+      updateItemThrottled(state.selectedId, { zIndex: Math.max(0, minZ - 1) }, true);
+    });
+
+    document.getElementById('btn-insp-duplicate').addEventListener('click', () => {
+      if (!state.selectedId || !state.items[state.selectedId]) return;
+      const orig = state.items[state.selectedId];
+      const copy = {
+        ...orig,
+        id: 'item_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+        x: +(orig.x + 0.35).toFixed(2),
+        y: +(orig.y + 0.35).toFixed(2)
+      };
+      state.selectedId = copy.id;
+      saveItemToCloud(copy);
+      logActivity(`дублировал(а) «${copy.name}»`);
+    });
+
+    document.getElementById('btn-insp-delete').addEventListener('click', () => {
+      if (state.selectedId) deleteItemFromCloud(state.selectedId);
+    });
+
+    // Keyboard shortcuts (Delete / Backspace / R)
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (!state.selectedId || !state.items[state.selectedId]) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        deleteItemFromCloud(state.selectedId);
+      } else if (e.key.toLowerCase() === 'r' || e.key.toLowerCase() === 'к') {
+        e.preventDefault();
+        const item = state.items[state.selectedId];
+        updateItemThrottled(item.id, { rotation: ((item.rotation || 0) + 90) % 360 }, true);
+      }
+    });
+
+    // Copy Room Code (using execCommand for iframe compatibility)
+    document.getElementById('btn-copy-room').addEventListener('click', () => {
+      const ta = document.createElement('textarea');
+      ta.value = state.roomId;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(`Код комнаты ${state.roomId} скопирован`, '#059669');
+      } catch (_) {
+        showToast(`Код комнаты: ${state.roomId}`, '#4f46e5');
+      }
+      ta.remove();
+    });
+
+    // Modals Helpers
+    function openModal(id) {
+      const m = document.getElementById(id);
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+    function closeModal(id) {
+      const m = document.getElementById(id);
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+    document.querySelectorAll('[data-close-modal]').forEach(btn => {
+      btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+    });
+
+    // Room Modal
+    document.getElementById('btn-open-room-modal').addEventListener('click', () => {
+      document.getElementById('input-room-code').value = '';
+      openModal('modal-room');
+    });
+    document.getElementById('btn-join-room').addEventListener('click', () => {
+      const val = document.getElementById('input-room-code').value.trim();
+      if (val) {
+        joinRoom(val);
+        closeModal('modal-room');
+      }
+    });
+    document.getElementById('btn-create-room').addEventListener('click', () => {
+      const code = 'KV-' + (Math.floor(Math.random() * 8999) + 1000);
+      joinRoom(code);
+      closeModal('modal-room');
+    });
+
+    // Profile Modal
+    document.getElementById('btn-open-profile').addEventListener('click', () => {
+      document.getElementById('input-user-name').value = state.user.name;
+      const picker = document.getElementById('profile-color-picker');
+      picker.innerHTML = USER_COLORS.map(c => `
+        <button data-ucolor="${c}" class="ucolor-btn w-7 h-7 rounded-full border-2 transition ${state.user.color === c ? 'border-slate-900 scale-110' : 'border-transparent'}" style="background-color:${c}"></button>
+      `).join('');
+      openModal('modal-profile');
+    });
+    document.getElementById('profile-color-picker').addEventListener('click', (e) => {
+      const btn = e.target.closest('.ucolor-btn');
+      if (!btn) return;
+      state.user.color = btn.dataset.ucolor;
+      document.querySelectorAll('.ucolor-btn').forEach(b => b.classList.toggle('border-slate-900', b === btn));
+    });
+    document.getElementById('btn-save-profile').addEventListener('click', () => {
+      const name = document.getElementById('input-user-name').value.trim();
+      if (name) state.user.name = name;
+      updateProfileUI();
+      writePresence();
+      closeModal('modal-profile');
+      showToast('Профиль обновлён', state.user.color);
+    });
+
+    // Clear Plan Modal
+    document.getElementById('btn-clear-plan').addEventListener('click', () => {
+      document.getElementById('clear-room-name').textContent = state.roomId;
+      openModal('modal-clear');
+    });
+    document.getElementById('btn-confirm-clear').addEventListener('click', () => {
+      clearAllItems();
+      closeModal('modal-clear');
+    });
+
+    // Mobile Drawers
+    document.getElementById('btn-toggle-catalog').addEventListener('click', () => {
+      document.getElementById('sidebar-catalog').classList.toggle('-translate-x-full');
+      document.getElementById('sidebar-inspector').classList.add('translate-x-full');
+    });
+    document.getElementById('btn-close-catalog').addEventListener('click', () => {
+      document.getElementById('sidebar-catalog').classList.add('-translate-x-full');
+    });
+    document.getElementById('btn-toggle-inspector').addEventListener('click', () => {
+      document.getElementById('sidebar-inspector').classList.toggle('translate-x-full');
+      document.getElementById('sidebar-catalog').classList.add('-translate-x-full');
+    });
+    document.getElementById('btn-close-inspector').addEventListener('click', () => {
+      document.getElementById('sidebar-inspector').classList.add('translate-x-full');
+    });
+
+    // =========================================================================
+    // 8. BOOTSTRAP
+    // =========================================================================
+    renderAll();
+    initFirebase();
+  </script>
+</body>
+</html>
